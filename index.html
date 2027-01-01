@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Галерея пупов</title>
+<style>
+:root{color-scheme:dark;--bg:#101114;--panel:#191b20;--muted:#a3a6b0;--accent:#b7a2ff}
+*{box-sizing:border-box}
+body{margin:0;background:radial-gradient(ellipse at top,#28213c 0,#101114 48%);color:#f5f3fa;font-family:Arial,sans-serif;min-height:100vh}
+header{max-width:1100px;margin:auto;padding:42px 22px 24px}
+.topline{display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap}
+h1{font-size:clamp(32px,6vw,58px);margin:0;letter-spacing:-2px}
+h1 span{color:var(--accent)}
+.subtitle{color:var(--muted);margin:12px 0 0}
+main{max-width:1100px;margin:auto;padding:10px 22px 60px}
+.toolbar{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin:20px 0 26px}
+button,.upload-label{border:0;border-radius:12px;padding:12px 18px;background:var(--accent);color:#171321;font-weight:700;font-size:14px;cursor:pointer;display:inline-flex;align-items:center;justify-content:center}
+button:hover,.upload-label:hover{filter:brightness(1.1)}
+.secondary{background:#292b33;color:#f5f3fa}
+#fileInput{display:none}
+#search{flex:1;min-width:180px;background:var(--panel);border:1px solid #333640;border-radius:12px;padding:13px 15px;color:white;font-size:14px}
+#gallery{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:17px}
+.card{background:var(--panel);border:1px solid #2b2d35;border-radius:17px;overflow:hidden;position:relative}
+.card img{width:100%;height:210px;object-fit:cover;display:block;background:#252630}
+.card-info{padding:12px 13px;display:flex;align-items:center;gap:8px}
+.card-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;font-size:14px}
+.delete{padding:8px 10px;background:#37303a;color:#ffb7c4;border-radius:9px}
+.empty{grid-column:1/-1;text-align:center;padding:65px 20px;background:#191b20;border:1px dashed #444653;border-radius:18px;color:var(--muted)}
+.empty strong{display:block;color:#f5f3fa;font-size:19px;margin-bottom:8px}
+.note{color:var(--muted);font-size:12px;margin-top:24px;line-height:1.5}
+footer{text-align:center;color:#777b87;padding:20px;font-size:12px}
+</style>
+</head>
+<body>
+<header>
+  <div class="topline">
+    <div>
+      <h1>Галерея <span>пупов</span></h1>
+      <p class="subtitle">Место для самых интересных картинок.</p>
+    </div>
+    <label class="upload-label" for="fileInput">＋ Добавить картинки</label>
+    <input id="fileInput" type="file" accept="image/*" multiple>
+  </div>
+</header>
+<main>
+  <div class="toolbar">
+    <input id="search" type="search" placeholder="Найти картинку...">
+    <button class="secondary" id="clearBtn" type="button">Очистить галерею</button>
+  </div>
+  <section id="gallery" aria-live="polite"></section>
+  <p class="note">Изображения хранятся локально в этом браузере на этом устройстве. Для постоянного хранения на разных устройствах понадобится подключить сервер или облачное хранилище.</p>
+</main>
+<footer>Галерея пупов © 2027</footer>
+<script>
+const DB_NAME = "gallery-pupov-db";
+const STORE = "images";
+const gallery = document.getElementById("gallery");
+const fileInput = document.getElementById("fileInput");
+const search = document.getElementById("search");
+
+function openDB(){
+  return new Promise((resolve,reject)=>{
+    const req=indexedDB.open(DB_NAME,1);
+    req.onupgradeneeded=()=>{if(!req.result.objectStoreNames.contains(STORE))req.result.createObjectStore(STORE,{keyPath:"id",autoIncrement:true});};
+    req.onsuccess=()=>resolve(req.result);
+    req.onerror=()=>reject(req.error);
+  });
+}
+async function allImages(){
+  const db=await openDB();
+  return new Promise((resolve,reject)=>{
+    const req=db.transaction(STORE,"readonly").objectStore(STORE).getAll();
+    req.onsuccess=()=>resolve(req.result);
+    req.onerror=()=>reject(req.error);
+  });
+}
+async function addImage(file){
+  const db=await openDB();
+  return new Promise((resolve,reject)=>{
+    const tx=db.transaction(STORE,"readwrite");
+    tx.objectStore(STORE).add({name:file.name,blob:file,created:Date.now()});
+    tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error);
+  });
+}
+async function removeImage(id){
+  const db=await openDB();
+  return new Promise((resolve,reject)=>{
+    const tx=db.transaction(STORE,"readwrite");
+    tx.objectStore(STORE).delete(id);
+    tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error);
+  });
+}
+async function clearImages(){
+  const db=await openDB();
+  return new Promise((resolve,reject)=>{
+    const tx=db.transaction(STORE,"readwrite");
+    tx.objectStore(STORE).clear();
+    tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error);
+  });
+}
+async function render(){
+  const items=await allImages();
+  gallery.innerHTML="";
+  const term=search.value.trim().toLowerCase();
+  const filtered=items.filter(x=>x.name.toLowerCase().includes(term));
+  if(!filtered.length){
+    gallery.innerHTML=`<div class="empty"><strong>${items.length?"Ничего не найдено":"Пока здесь пусто"}</strong>${items.length?"Попробуй изменить запрос.":"Нажми «Добавить картинки», чтобы загрузить первое изображение."}</div>`;
+    return;
+  }
+  filtered.sort((a,b)=>b.created-a.created).forEach(item=>{
+    const card=document.createElement("article");card.className="card";
+    const img=document.createElement("img");img.src=URL.createObjectURL(item.blob);img.alt=item.name;img.loading="lazy";
+    img.onload=()=>URL.revokeObjectURL(img.src);
+    const info=document.createElement("div");info.className="card-info";
+    const name=document.createElement("span");name.className="card-name";name.textContent=item.name;
+    const del=document.createElement("button");del.className="delete";del.textContent="Удалить";del.type="button";
+    del.addEventListener("click",async()=>{await removeImage(item.id);render();});
+    info.append(name,del);card.append(img,info);gallery.append(card);
+  });
+}
+fileInput.addEventListener("change",async()=>{
+  const files=[...fileInput.files].filter(f=>f.type.startsWith("image/"));
+  try{for(const file of files)await addImage(file);await render();}
+  catch(e){alert("Не удалось сохранить изображения. Возможно, закончилось место в браузере.");}
+  fileInput.value="";
+});
+search.addEventListener("input",render);
+document.getElementById("clearBtn").addEventListener("click",async()=>{
+  if(confirm("Удалить все картинки из галереи?")){await clearImages();render();}
+});
+render().catch(()=>{gallery.innerHTML='<div class="empty">Не удалось открыть хранилище браузера. Открой сайт в современном браузере.</div>';});
+</script>
+</body>
+</html>
